@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Universal Loom & Machine Pattern Studio</title>
+  <style>
+    :root {
+      --bg: #111216;
+      --panel: #191b22;
+      --text: #eceef4;
+      --muted: #9aa0b2;
+      --border: #2b2f3c;
+      --accent: #6aa6ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 16px;
+      align-items: center;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 14px 18px;
+      border-radius: 10px;
+      max-width: 980px;
+      width: 100%;
+    }
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    select, input[type="number"], input[type="file"], button {
+      background: #12141a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 0.88rem;
+      max-width: 100%;
+    }
+
+    input[type="number"] {
+      width: 92px;
+    }
+
+    button {
+      cursor: pointer;
+      background: var(--accent);
+      color: #0b101b;
+      font-weight: 600;
+      border: none;
+    }
+
+    button:hover {
+      filter: brightness(1.06);
+    }
+
+    button.secondary {
+      background: #252936;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .viewport {
+      background: #0b0c0f;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      width: 100%;
+      max-width: 980px;
+      display: flex;
+      justify-content: center;
+      overflow: auto;
+    }
+
+    .loom-grid {
+      display: grid;
+      grid-template-columns: repeat(var(--warps, 32), minmax(6px, 1fr));
+      gap: 1px;
+      width: 100%;
+    }
+
+    .loom-cell {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      background: var(--thread-color);
+      overflow: hidden;
+      opacity: 0;
+      transition: opacity 50ms ease;
+    }
+
+    .loom-cell.is-woven {
+      opacity: 1;
+    }
+
+    .loom-cell.is-warp {
+      box-shadow: inset 2px 0 3px rgba(255, 255, 255, 0.22),
+                  inset -2px 0 3px rgba(0, 0, 0, 0.28);
+    }
+
+    .loom-cell.is-weft {
+      box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.22),
+                  inset 0 -2px 3px rgba(0, 0, 0, 0.28);
+    }
+
+    .loom-cell.is-warp::after {
+      content: "";
+      position: absolute;
+      inset: 38% 0;
+      background: var(--under-color);
+      opacity: 0.24;
+    }
+
+    .loom-cell.is-weft::after {
+      content: "";
+      position: absolute;
+      inset: 0 38%;
+      background: var(--under-color);
+      opacity: 0.24;
+    }
+
+    .loom-cell.is-active-shuttle {
+      outline: 2px solid #ffffff;
+      outline-offset: -2px;
+      z-index: 2;
+    }
+
+    canvas.loom-canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+    }
+
+    .status {
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+      max-width: 980px;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <label>
+      Machine Preset
+      <select id="presetSelect">
+        <option value="custom" selected>Custom Size</option>
+        <option value="table8">8-Shaft Table (48 × 48)</option>
+        <option value="dobby24">24-Shaft Dobby (120 × 96)</option>
+        <option value="jacquard512">512-Hook Jacquard (512 × 256)</option>
+        <option value="tc2_1344">1,344-Hook TC2 (1344 × 480)</option>
+      </select>
+    </label>
+
+    <label>
+      Upload Image
+      <input id="imageInput" type="file" accept="image/*" />
+    </label>
+
+    <label>
+      Weave Draft
+      <select id="draftSelect">
+        <option value="plain">Plain Weave (Tabby)</option>
+        <option value="twill" selected>2/2 Twill</option>
+        <option value="herringbone">Herringbone</option>
+      </select>
+    </label>
+
+    <label>
+      Warps (Hooks/Ends)
+      <input id="warpsInput" type="number" min="1" max="10000" value="48" />
+    </label>
+
+    <label>
+      Wefts (Picks)
+      <input id="weftsInput" type="number" min="1" max="10000" value="36" />
+    </label>
+
+    <label>
+      Renderer
+      <select id="rendererSelect">
+        <option value="auto" selected>Auto (DOM &le; 2.5k, Canvas &gt; 2.5k)</option>
+        <option value="dom">Force DOM Grid</option>
+        <option value="canvas">Force Fast Canvas</option>
+      </select>
+    </label>
+
+    <button id="weaveInstantBtn" type="button">Weave Instant</button>
+    <button id="animateShuttleBtn" type="button" class="secondary">Animate Shuttle</button>
+    <button id="saveWifBtn" type="button" class="secondary">Save Pattern (.WIF)</button>
+    <button id="saveJsonBtn" type="button" class="secondary">Save Pattern (.JSON)</button>
+  </div>
+
+  <div id="viewport" class="viewport"></div>
+  <div id="status" class="status"></div>
+
+  <script>
+    const DOM_CELL_THRESHOLD = 2500;
+
+    const PRESETS = {
+      table8: { warps: 48, wefts: 48, draft: "plain" },
+      dobby24: { warps: 120, wefts: 96, draft: "twill" },
+      jacquard512: { warps: 512, wefts: 256, draft: "herringbone" },
+      tc2_1344: { warps: 1344, wefts: 480, draft: "twill" }
+    };
+
+    const DRAFTS = {
+      plain: (r, c) => (r + c) % 2 === 0,
+      twill: (r, c) => (r + c) % 4 < 2,
+      herringbone: (r, c) => {
+        const period = 8;
+        const pos = c % period;
+        const effectiveCol = pos < period / 2 ? pos : period - 1 - pos;
+        return (r + effectiveCol) % 4 < 2;
+      }
+    };
+
+    function clampByte(n) {
+      return Math.max(0, Math.min(255, Math.round(n)));
+    }
+
+    function shadeChannel(val, factor) {
+      return clampByte(val * factor);
+    }
+
+    function hexToRgb(hex) {
+      const clean = hex.replace("#", "");
+      const num = parseInt(clean, 16);
+      return {
+        r: (num >> 16) & 255,
+        g: (num >> 8) & 255,
+        b: num & 255
+      };
+    }
+
+    /**
+     * Samples an image into a flat Uint8ClampedArray of RGBA values (warps * wefts * 4)
+     * using cover cropping so any aspect ratio fits cleanly at any machine resolution.
+     */
+    function sampleImageRgba(img, warps, wefts) {
+      const canvas = document.createElement("canvas");
+      canvas.width = warps;
+      canvas.height = wefts;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+      const targetRatio = warps / wefts;
+      const imgRatio = img.naturalWidth / img.naturalHeight;
+
+      let sx = 0;
+      let sy = 0;
+      let sw = img.naturalWidth;
+      let sh = img.naturalHeight;
+
+      if (imgRatio > targetRatio) {
+        sw = img.naturalHeight * targetRatio;
+        sx = (img.naturalWidth - sw) / 2;
+      } else if (imgRatio < targetRatio) {
+        sh = img.naturalWidth / targetRatio;
+        sy = (img.naturalHeight - sh) / 2;
+      }
+
+      ctx.clearRect(0, 0, warps, wefts);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, warps, wefts);
+      return ctx.getImageData(0, 0, warps, wefts).data;
+    }
+
+    /**
+     * Generates a memory-efficient loom representation for arbitrary warp/weft counts.
+     * - liftingRows: Array of Uint8Array(warps) where 1 = warp up, 0 = warp down
+     * - colors: Uint8ClampedArray(warps * wefts * 3) storing shaded top-thread RGB
+     * - underColors: Uint8ClampedArray(warps * wefts * 3) storing shaded under-thread RGB
+     * - rawColors: Uint8ClampedArray(warps * wefts * 3) storing unshaded sample/thread RGB
+     */
+    function weaveLoom({
+      warps,
+      wefts,
+      draftName,
+      liftFn,
+      imgRgba = null,
+      warpPalette = ["#2b4c7e", "#3d6cb9"],
+      weftPalette = ["#d9822b", "#f0a500"]
+    }) {
+      const warpRgb = warpPalette.map(hexToRgb);
+      const weftRgb = weftPalette.map(hexToRgb);
+
+      const totalCells = warps * wefts;
+      const colors = new Uint8ClampedArray(totalCells * 3);
+      const underColors = new Uint8ClampedArray(totalCells * 3);
+      const rawColors = new Uint8ClampedArray(totalCells * 3);
+      const liftingRows = new Array(wefts);
+
+      for (let row = 0; row < wefts; row++) {
+        const liftRow = new Uint8Array(warps);
+        const fallbackWeft = weftRgb[row % weftRgb.length];
+
+        for (let col = 0; col < warps; col++) {
+          const fallbackWarp = warpRgb[col % warpRgb.length];
+          const warpOver = liftFn(row, col) ? 1 : 0;
+          liftRow[col] = warpOver;
+
+          const cellIdx = row * warps + col;
+          const outIdx = cellIdx * 3;
+          const imgIdx = cellIdx * 4;
+
+          let baseR, baseG, baseB, underR, underG, underB, rawR, rawG, rawB;
+
+          if (imgRgba) {
+            rawR = imgRgba[imgIdx];
+            rawG = imgRgba[imgIdx + 1];
+            rawB = imgRgba[imgIdx + 2];
+
+            const topFactor = warpOver ? 1.06 : 0.92;
+            baseR = shadeChannel(rawR, topFactor);
+            baseG = shadeChannel(rawG, topFactor);
+            baseB = shadeChannel(rawB, topFactor);
+
+            underR = shadeChannel(rawR, 0.65);
+            underG = shadeChannel(rawG, 0.65);
+            underB = shadeChannel(rawB, 0.65);
+          } else {
+            const topThread = warpOver ? fallbackWarp : fallbackWeft;
+            const botThread = warpOver ? fallbackWeft : fallbackWarp;
+
+            rawR = topThread.r;
+            rawG = topThread.g;
+            rawB = topThread.b;
+
+            baseR = topThread.r;
+            baseG = topThread.g;
+            baseB = topThread.b;
+
+            underR = botThread.r;
+            underG = botThread.g;
+            underB = botThread.b;
+          }
+
+          colors[outIdx] = baseR;
+          colors[outIdx + 1] = baseG;
+          colors[outIdx + 2] = baseB;
+
+          underColors[outIdx] = underR;
+          underColors[outIdx + 1] = underG;
+          underColors[outIdx + 2] = underB;
+
+          rawColors[outIdx] = rawR;
+          rawColors[outIdx + 1] = rawG;
+          rawColors[outIdx + 2] = rawB;
+        }
+
+        liftingRows[row] = liftRow;
+      }
+
+      return {
+        warps,
+        wefts,
+        draftName,
+        liftingRows,
+        colors,
+        underColors,
+        rawColors
+      };
+    }
+
+    /**
+     * Builds a WIF (Weaving Information File) string using buffered line arrays.
+     */
+    function buildWifFile(weave) {
+      const { warps, wefts, draftName, liftingRows, rawColors } = weave;
+      const palette = [];
+      const colorToIndex = new Map();
+
+      function getPaletteIndex(r, g, b) {
+        const key = `${r},${g},${b}`;
+        if (!colorToIndex.has(key)) {
+          const idx = palette.length + 1;
+          colorToIndex.set(key, idx);
+          palette.push(`${idx}=${r},${g},${b}`);
+        }
+        return colorToIndex.get(key);
+      }
+
+      const warpColorLines = new Array(warps);
+      for (let col = 0; col < warps; col++) {
+        const idx = col * 3;
+        const pIdx = getPaletteIndex(rawColors[idx], rawColors[idx + 1], rawColors[idx + 2]);
+        warpColorLines[col] = `${col + 1}=${pIdx}`;
+      }
+
+      const weftColorLines = new Array(wefts);
+      const liftingLines = new Array(wefts);
+
+      // WIF picks run bottom-to-top (pick 1 = bottom row)
+      for (let p = 0; p < wefts; p++) {
+        const row = wefts - 1 - p;
+        const pickNum = p + 1;
+        const rowOffset = row * warps * 3;
+        const pIdx = getPaletteIndex(
+          rawColors[rowOffset],
+          rawColors[rowOffset + 1],
+          rawColors[rowOffset + 2]
+        );
+        weftColorLines[p] = `${pickNum}=${pIdx}`;
+
+        const lifted = [];
+        const liftRow = liftingRows[row];
+        for (let col = 0; col < warps; col++) {
+          if (liftRow[col] === 1) {
+            lifted.push(col + 1);
+          }
+        }
+        liftingLines[p] = `${pickNum}=${lifted.join(" ")}`;
+      }
+
+      return [
+        "[WIF]",
+        "Version=1.1",
+        `Date=${new Date().toISOString().slice(0, 10)}`,
+        `Title=Universal Loom - ${draftName} (${warps}x${wefts})`,
+        "Source Program=Universal Loom Studio",
+        "",
+        "[CONTENTS]",
+        "COLOR PALETTE=yes",
+        "WARP=yes",
+        "WEFT=yes",
+        "WARP COLORS=yes",
+        "WEFT COLORS=yes",
+        "LIFTING=yes",
+        "",
+        "[WARP]",
+        `Threads=${warps}`,
+        "",
+        "[WEFT]",
+        `Threads=${wefts}`,
+        "",
+        "[COLOR PALETTE]",
+        `Entries=${palette.length}`,
+        "Range=0,255",
+        ...palette,
+        "",
+        "[WARP COLORS]",
+        ...warpColorLines,
+        "",
+        "[WEFT COLORS]",
+        ...weftColorLines,
+        "",
+        "[LIFTING]",
+        ...liftingLines,
+        ""
+      ].join("\n");
+    }
+
+    function buildJsonPattern(weave) {
+      const picks = new Array(weave.wefts);
+      for (let row = 0; row < weave.wefts; row++) {
+        const liftedWarpColumns = [];
+        const rowLift = weave.liftingRows[row];
+        for (let col = 0; col < weave.warps; col++) {
+          if (rowLift[col] === 1) liftedWarpColumns.push(col);
+        }
+        picks[row] = {
+          row,
+          pickNumber: row + 1,
+          shuttleDirection: row % 2 === 0 ? "ltr" : "rtl",
+          liftedWarpColumns
+        };
+      }
+
+      return JSON.stringify(
+        {
+          format: "universal-loom-pattern/v1",
+          exportedAt: new Date().toISOString(),
+          draft: weave.draftName,
+          warps: weave.warps,
+          wefts: weave.wefts,
+          picks
+        },
+        null,
+        2
+      );
+    }
+
+    function triggerDownload(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function shouldUseCanvas(warps, wefts, mode) {
+      if (mode === "canvas") return true;
+      if (mode === "dom") return false;
+      return warps * wefts > DOM_CELL_THRESHOLD;
+    }
+
+    const viewportEl = document.getElementById("viewport");
+    const statusEl = document.getElementById("status");
+    const presetSelect = document.getElementById("presetSelect");
+    const imageInput = document.getElementById("imageInput");
+    const draftSelect = document.getElementById("draftSelect");
+    const warpsInput = document.getElementById("warpsInput");
+    const weftsInput = document.getElementById("weftsInput");
+    const rendererSelect = document.getElementById("rendererSelect");
+    const weaveInstantBtn = document.getElementById("weaveInstantBtn");
+    const animateShuttleBtn = document.getElementById("animateShuttleBtn");
+    const saveWifBtn = document.getElementById("saveWifBtn");
+    const saveJsonBtn = document.getElementById("saveJsonBtn");
+
+    let uploadedImg = null;
+    let currentWeave = null;
+    let rafId = null;
+
+    function stopAnimation() {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function getCurrentConfig() {
+      const warps = Math.max(1, Math.min(10000, Number(warpsInput.value) || 48));
+      const wefts = Math.max(1, Math.min(10000, Number(weftsInput.value) || 36));
+      warpsInput.value = warps;
+      weftsInput.value = wefts;
+
+      const draftName = draftSelect.value in DRAFTS ? draftSelect.value : "twill";
+      const liftFn = DRAFTS[draftName];
+      const imgRgba = uploadedImg ? sampleImageRgba(uploadedImg, warps, wefts) : null;
+
+      currentWeave = weaveLoom({ warps, wefts, draftName, liftFn, imgRgba });
+      return currentWeave;
+    }
+
+    function renderDomInstant(weave) {
+      const grid = document.createElement("div");
+      grid.className = "loom-grid";
+      grid.style.setProperty("--warps", weave.warps);
+      grid.setAttribute("role", "grid");
+
+      const fragment = document.createDocumentFragment();
+      for (let row = 0; row < weave.wefts; row++) {
+        const shuttleDir = row % 2 === 0 ? "ltr" : "rtl";
+        for (let col = 0; col < weave.warps; col++) {
+          const idx = (row * weave.warps + col) * 3;
+          const warpOver = weave.liftingRows[row][col] === 1;
+          const el = document.createElement("div");
+          el.className = `loom-cell is-woven is-${warpOver ? "warp" : "weft"} dir-${shuttleDir}`;
+          el.style.setProperty(
+            "--thread-color",
+            `rgb(${weave.colors[idx]}, ${weave.colors[idx + 1]}, ${weave.colors[idx + 2]})`
+          );
+          el.style.setProperty(
+            "--under-color",
+            `rgb(${weave.underColors[idx]}, ${weave.underColors[idx + 1]}, ${weave.underColors[idx + 2]})`
+          );
+          fragment.appendChild(el);
+        }
+      }
+      grid.appendChild(fragment);
+      viewportEl.replaceChildren(grid);
+    }
+
+    function drawCellOnCanvas(ctx, weave, row, col, cellSize, showShuttle = false) {
+      const cellIdx = row * weave.warps + col;
+      const idx = cellIdx * 3;
+      const warpOver = weave.liftingRows[row][col] === 1;
+
+      const x = col * cellSize;
+      const y = row * cellSize;
+
+      ctx.fillStyle = `rgb(${weave.colors[idx]}, ${weave.colors[idx + 1]}, ${weave.colors[idx + 2]})`;
+      ctx.fillRect(x, y, cellSize, cellSize);
+
+      // Subtle over/under thread cue at larger cell sizes
+      if (cellSize >= 3) {
+        ctx.fillStyle = `rgba(${weave.underColors[idx]}, ${weave.underColors[idx + 1]}, ${weave.underColors[idx + 2]}, 0.28)`;
+        if (warpOver) {
+          ctx.fillRect(x, y + cellSize * 0.38, cellSize, cellSize * 0.24);
+        } else {
+          ctx.fillRect(x + cellSize * 0.38, y, cellSize * 0.24, cellSize);
+        }
+      }
+
+      if (showShuttle) {
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = Math.max(1, cellSize * 0.14);
+        ctx.strokeRect(x + 0.5, y + 0.5, Math.max(1, cellSize - 1), Math.max(1, cellSize - 1));
+      }
+    }
+
+    function renderCanvasInstant(weave) {
+      const cellSize = weave.warps > 600 ? 2 : weave.warps > 200 ? 4 : 8;
+      const canvas = document.createElement("canvas");
+      canvas.className = "loom-canvas";
+      canvas.width = weave.warps * cellSize;
+      canvas.height = weave.wefts * cellSize;
+
+      const ctx = canvas.getContext("2d");
+      for (let row = 0; row < weave.wefts; row++) {
+        for (let col = 0; col < weave.warps; col++) {
+          drawCellOnCanvas(ctx, weave, row, col, cellSize, false);
+        }
+      }
+
+      viewportEl.replaceChildren(canvas);
+    }
+
+    function renderInstant() {
+      stopAnimation();
+      const weave = getCurrentConfig();
+      const useCanvas = shouldUseCanvas(weave.warps, weave.wefts, rendererSelect.value);
+
+      if (useCanvas) {
+        renderCanvasInstant(weave);
+      } else {
+        renderDomInstant(weave);
+      }
+
+      const total = weave.warps * weave.wefts;
+      const engineLabel = useCanvas ? "Canvas" : "DOM Grid";
+      const sourceLabel = uploadedImg ? "uploaded image" : "default yarns";
+      statusEl.textContent = `${engineLabel}: ${weave.wefts} picks × ${weave.warps} warps (${total.toLocaleString()} intersections) from ${sourceLabel} · ${draftSelect.selectedOptions[0].text}.`;
+    }
+
+    function renderAnimated() {
+      stopAnimation();
+      const weave = getCurrentConfig();
+      const useCanvas = shouldUseCanvas(weave.warps, weave.wefts, rendererSelect.value);
+      const total = weave.warps * weave.wefts;
+
+      // Batch size scales so even 600k+ cells finish animation in ~2-4 seconds
+      const stepsPerFrame = Math.max(1, Math.ceil(total / 180));
+      let stepIndex = 0;
+
+      if (useCanvas) {
+        const cellSize = weave.warps > 600 ? 2 : weave.warps > 200 ? 4 : 8;
+        const canvas = document.createElement("canvas");
+        canvas.className = "loom-canvas";
+        canvas.width = weave.warps * cellSize;
+        canvas.height = weave.wefts * cellSize;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#12141a";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        viewportEl.replaceChildren(canvas);
+
+        let lastRow = -1;
+        let lastCol = -1;
+
+        function tickCanvas() {
+          if (lastRow >= 0 && lastCol >= 0) {
+            drawCellOnCanvas(ctx, weave, lastRow, lastCol, cellSize, false);
+          }
+
+          for (let b = 0; b < stepsPerFrame && stepIndex < total; b++, stepIndex++) {
+            const row = Math.floor(stepIndex / weave.warps);
+            const inRow = stepIndex % weave.warps;
+            const isLTR = row % 2 === 0;
+            const col = isLTR ? inRow : weave.warps - 1 - inRow;
+            const isLast = b === stepsPerFrame - 1 || stepIndex === total - 1;
+
+            drawCellOnCanvas(ctx, weave, row, col, cellSize, isLast);
+            lastRow = row;
+            lastCol = col;
+          }
+
+          const currentRow = Math.min(weave.wefts - 1, Math.floor(Math.max(0, stepIndex - 1) / weave.warps));
+          const dirLabel = currentRow % 2 === 0 ? "Left → Right" : "Right ← Left";
+          statusEl.textContent = `Shuttle pick ${currentRow + 1}/${weave.wefts} (${dirLabel}) · ${Math.min(100, Math.round((stepIndex / total) * 100))}%`;
+
+          if (stepIndex < total) {
+            rafId = requestAnimationFrame(tickCanvas);
+          } else {
+            drawCellOnCanvas(ctx, weave, lastRow, lastCol, cellSize, false);
+            rafId = null;
+            statusEl.textContent = `Completed ${weave.wefts} picks × ${weave.warps} warps on Canvas.`;
+          }
+        }
+
+        rafId = requestAnimationFrame(tickCanvas);
+      } else {
+        const grid = document.createElement("div");
+        grid.className = "loom-grid";
+        grid.style.setProperty("--warps", weave.warps);
+        grid.setAttribute("role", "grid");
+
+        const els = new Array(total);
+        const fragment = document.createDocumentFragment();
+
+        for (let row = 0; row < weave.wefts; row++) {
+          const shuttleDir = row % 2 === 0 ? "ltr" : "rtl";
+          for (let col = 0; col < weave.warps; col++) {
+            const cellIdx = row * weave.warps + col;
+            const idx = cellIdx * 3;
+            const warpOver = weave.liftingRows[row][col] === 1;
+            const el = document.createElement("div");
+            el.className = `loom-cell is-${warpOver ? "warp" : "weft"} dir-${shuttleDir}`;
+            el.style.setProperty(
+              "--thread-color",
+              `rgb(${weave.colors[idx]}, ${weave.colors[idx + 1]}, ${weave.colors[idx + 2]})`
+            );
+            el.style.setProperty(
+              "--under-color",
+              `rgb(${weave.underColors[idx]}, ${weave.underColors[idx + 1]}, ${weave.underColors[idx + 2]})`
+            );
+            els[cellIdx] = el;
+            fragment.appendChild(el);
+          }
+        }
+
+        grid.appendChild(fragment);
+        viewportEl.replaceChildren(grid);
+
+        let prevEl = null;
+
+        function tickDom() {
+          if (prevEl) prevEl.classList.remove("is-active-shuttle");
+
+          for (let b = 0; b < stepsPerFrame && stepIndex < total; b++, stepIndex++) {
+            const row = Math.floor(stepIndex / weave.warps);
+            const inRow = stepIndex % weave.warps;
+            const isLTR = row % 2 === 0;
+            const col = isLTR ? inRow : weave.warps - 1 - inRow;
+            const el = els[row * weave.warps + col];
+            el.classList.add("is-woven");
+            if (b === stepsPerFrame - 1 || stepIndex === total - 1) {
+              el.classList.add("is-active-shuttle");
+              prevEl = el;
+            }
+          }
+
+          const currentRow = Math.min(weave.wefts - 1, Math.floor(Math.max(0, stepIndex - 1) / weave.warps));
+          const dirLabel = currentRow % 2 === 0 ? "Left → Right" : "Right ← Left";
+          statusEl.textContent = `Shuttle pick ${currentRow + 1}/${weave.wefts} (${dirLabel}) · ${Math.min(100, Math.round((stepIndex / total) * 100))}%`;
+
+          if (stepIndex < total) {
+            rafId = requestAnimationFrame(tickDom);
+          } else {
+            if (prevEl) prevEl.classList.remove("is-active-shuttle");
+            rafId = null;
+            statusEl.textContent = `Completed ${weave.wefts} picks × ${weave.warps} warps on DOM Grid.`;
+          }
+        }
+
+        rafId = requestAnimationFrame(tickDom);
+      }
+    }
+
+    presetSelect.addEventListener("change", () => {
+      const preset = PRESETS[presetSelect.value];
+      if (!preset) return;
+      warpsInput.value = preset.warps;
+      weftsInput.value = uploadedImg
+        ? Math.max(1, Math.min(10000, Math.round(preset.warps * (uploadedImg.naturalHeight / uploadedImg.naturalWidth))))
+        : preset.wefts;
+      draftSelect.value = preset.draft;
+      renderInstant();
+    });
+
+    imageInput.addEventListener("change", (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          uploadedImg = img;
+          const warps = Number(warpsInput.value) || 48;
+          weftsInput.value = Math.max(
+            1,
+            Math.min(10000, Math.round(warps * (img.naturalHeight / img.naturalWidth)))
+          );
+          renderInstant();
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    saveWifBtn.addEventListener("click", () => {
+      const weave = currentWeave || getCurrentConfig();
+      const filename = `loom-${weave.draftName}-${weave.warps}x${weave.wefts}.wif`;
+      triggerDownload(buildWifFile(weave), filename, "text/plain;charset=utf-8");
+      statusEl.textContent = `Exported ${filename} (${weave.wefts} picks × ${weave.warps} warps).`;
+    });
+
+    saveJsonBtn.addEventListener("click", () => {
+      const weave = currentWeave || getCurrentConfig();
+      const filename = `loom-${weave.draftName}-${weave.warps}x${weave.wefts}.json`;
+      triggerDownload(buildJsonPattern(weave), filename, "application/json;charset=utf-8");
+      statusEl.textContent = `Exported ${filename} (${weave.wefts} picks × ${weave.warps} warps).`;
+    });
+
+    weaveInstantBtn.addEventListener("click", renderInstant);
+    animateShuttleBtn.addEventListener("click", renderAnimated);
+    draftSelect.addEventListener("change", renderInstant);
+    warpsInput.addEventListener("change", () => {
+      presetSelect.value = "custom";
+      renderInstant();
+    });
+    weftsInput.addEventListener("change", () => {
+      presetSelect.value = "custom";
+      renderInstant();
+    });
+    rendererSelect.addEventListener("change", renderInstant);
+
+    renderInstant();
+  </script>
+</body>
+</html>
